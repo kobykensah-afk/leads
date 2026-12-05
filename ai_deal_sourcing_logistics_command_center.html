@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Arbitrage & Logistics Command Center</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        shopify: {
+                            dark: '#0f172a',
+                            sidebar: '#1e293b',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                            primary: '#0f766e',
+                            accent: '#14b8a6'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Recharts and React dependencies via CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/recharts@2.12.0/umd/Recharts.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        /* Custom scrollbar for clean Shopify admin feel */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 h-full overflow-hidden">
+    <div id="root" class="h-full flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const { 
+            LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell 
+        } = Recharts;
+
+        // Mock Lucide icon renderer helper
+        const Icon = ({ name, className = "w-5 h-5", ...props }) => {
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [name]);
+            return <i data-lucide={name} className={className} {...props}></i>;
+        };
+
+        // Custom Notification Toast Component
+        const Toast = ({ message, type, onClose }) => {
+            useEffect(() => {
+                const timer = setTimeout(onClose, 4000);
+                return () => clearTimeout(timer);
+            }, [onClose]);
+
+            const bgColors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-900 text-white'
+            };
+
+            return (
+                <div className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl transition-all animate-bounce ${bgColors[type] || bgColors.info}`}>
+                    <Icon name={type === 'success' ? 'check-circle' : type === 'error' ? 'alert-circle' : 'info'} className="w-5 h-5 flex-shrink-0" />
+                    <span className="text-sm font-medium">{message}</span>
+                    <button onClick={onClose} className="ml-2 hover:opacity-75"><Icon name="x" className="w-4 h-4" /></button>
+                </div>
+            );
+        };
+
+        // Main App Component
+        function App() {
+            // Authentication State (Strict Single User)
+            const [isAuthenticated, setIsAuthenticated] = useState(false);
+            const [passkeyInput, setPasskeyInput] = useState('');
+            const [authError, setAuthError] = useState('');
+
+            // Navigation & App state
+            const [activeTab, setActiveTab] = useState('overview');
+            const [currency, setCurrency] = useState('£'); // £, $, €
+            const [toast, setToast] = useState(null);
+            const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+            // Live Pipeline Database States
+            const [tradesLeads, setTradesLeads] = useState([
+                { id: 1, source: 'Facebook', title: 'Complete Kitchen Renovation', location: 'Manchester, UK', client: 'Sarah Jenkins', phone: '+44 7700 900077', clientBudget: 14000, contractorCost: 9500, status: 'Outreach Sent', date: '2026-06-05' },
+                { id: 2, source: 'Facebook', title: 'Victorian House Painting', location: 'London, UK', client: 'David Miller', phone: '+44 7700 900123', clientBudget: 8500, contractorCost: 5200, status: 'Negotiating', date: '2026-06-04' },
+                { id: 3, source: 'Facebook', title: 'Bathroom Suite Installation', location: 'Birmingham, UK', client: 'Emma Watson', phone: '+44 7700 900456', clientBudget: 6000, contractorCost: 3800, status: 'Closed Won', date: '2026-06-02' }
+            ]);
+
+            const [airbnbLeads, setAirbnbLeads] = useState([
+                { id: 1, source: 'Rightmove', title: '2-Bed Luxury Central Apartment', location: 'Brighton, UK', owner: 'Lord Alistair Sterling', phone: '+44 7700 900888', estNightly: 180, estOccupancy: 75, commissionPct: 20, status: 'Pitch SMS Sent', date: '2026-06-05' },
+                { id: 2, source: 'Zillow', title: 'Modern Waterfront Loft', location: 'Austin, TX', owner: 'Marcus Vance', phone: '+1 512 555 0199', estNightly: 260, estOccupancy: 80, commissionPct: 22, status: 'Meeting Booked', date: '2026-06-04' },
+                { id: 3, source: 'Rightmove', title: 'Georgian Townhouse Duplex', location: 'Edinburgh, UK', owner: 'Fiona Campbell', phone: '+44 7700 900333', estNightly: 220, estOccupancy: 70, commissionPct: 20, status: 'Signed Co-Host', date: '2026-06-01' }
+            ]);
+
+            // Outreach Log State
+            const [outreachLogs, setOutreachLogs] = useState([
+                { id: 1, type: 'SMS (Twilio)', recipient: 'Sarah Jenkins (+44 7700 900077)', message: 'Hi Sarah, saw your kitchen reno post. We have vetted top-tier local builders ready to beat quotes by 15%. Want to review estimates?', status: 'Delivered & Replied', time: '10:42 AM' },
+                { id: 2, type: 'Email (Resend)', recipient: 'Lord Alistair Sterling (alistair@estate.co.uk)', message: 'Subject: Double your Brighton rental yield with Co-Hosting. Projected monthly commission: £1,200.', status: 'Opened & Clicked', time: '09:15 AM' },
+                { id: 3, type: 'SMS (Twilio)', recipient: 'Marcus Vance (+1 512 555 0199)', message: 'Hi Marcus, your Austin loft could generate $4,800/mo net Airbnb revenue with zero effort on your part. Let us manage it!', status: 'Delivered', time: 'Yesterday' }
+            ]);
+
+            // Discovery Modal & Search State
+            const [searchModalOpen, setSearchModalOpen] = useState(false);
+            const [searchSource, setSearchSource] = useState('Rightmove');
+            const [searchCategory, setSearchCategory] = useState('airbnb'); // 'airbnb' or 'trades'
+            const [searchLocation, setSearchLocation] = useState('');
+            const [isSearching, setIsSearching] = useState(false);
+
+            // AI Assistant Drawer State
+            const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+            const [aiMessages, setAiMessages] = useState([
+                { role: 'assistant', text: 'Hello Commander. I am your autonomous AI operations agent. I have scanned Rightmove, Zillow, and Facebook today and queued 4 high-margin leads. How can I assist your arbitrage pipeline?' }
+            ]);
+            const [aiInput, setAiInput] = useState('');
+            const [isVoiceActive, setIsVoiceActive] = useState(false);
+            const [isAiThinking, setIsAiThinking] = useState(false);
+
+            // Financial Calculator State
+            const [calcType, setCalcType] = useState('trades');
+            const [tradeClientPrice, setTradeClientPrice] = useState(12000);
+            const [tradeContractorCost, setTradeContractorCost] = useState(8000);
+            const [tradeHours, setTradeHours] = useState(6);
+
+            const [airbnbNightly, setAirbnbNightly] = useState(200);
+            const [airbnbOccupancy, setAirbnbOccupancy] = useState(75);
+            const [airbnbCommission, setAirbnbCommission] = useState(20);
+
+            // Helper currency symbol converter
+            const formatCurrency = (val) => {
+                return `${currency}${val.toLocaleString()}`;
+            };
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                // Strict whitelisted password check
+                if (passkeyInput === 'admin2026' || passkeyInput === 'secure') {
+                    setIsAuthenticated(true);
+                    setToast({ message: 'Secure Master Session Initialized.', type: 'success' });
+                } else {
+                    setAuthError('Invalid Master Passkey / Biometric Token.');
+                }
+            };
+
+            // Automated Discovery & Twilio SMS trigger simulation
+            const executeDiscoverySearch = (e) => {
+                e.preventDefault();
+                if (!searchLocation) return;
+                setIsSearching(true);
+                
+                setTimeout(() => {
+                    setIsSearching(false);
+                    setSearchModalOpen(false);
+
+                    if (searchCategory === 'airbnb') {
+                        const newLead = {
+                            id: Date.now(),
+                            source: searchSource,
+                            title: `Prime ${searchLocation} Portfolio Property`,
+                            location: searchLocation,
+                            owner: `Property Owner (${searchLocation})`,
+                            phone: searchSource === 'Zillow' ? '+1 512 555 ' + Math.floor(1000 + Math.random() * 9000) : '+44 7700 900' + Math.floor(100 + Math.random() * 900),
+                            estNightly: Math.floor(150 + Math.random() * 180),
+                            estOccupancy: Math.floor(65 + Math.random() * 25),
+                            commissionPct: 20,
+                            status: 'Pitch SMS Sent (Twilio)',
+                            date: new Date().toISOString().split('T')[0]
+                        };
+                        setAirbnbLeads([newLead, ...airbnbLeads]);
+
+                        // Auto Twilio SMS log trigger
+                        setOutreachLogs(prev => [{
+                            id: Date.now(),
+                            type: 'SMS (Twilio Automated)',
+                            recipient: `${newLead.owner} (${newLead.phone})`,
+                            message: `Hi! AI scout found your ${searchLocation} listing. We can manage your Airbnb property for a 20% co-hosting fee, projecting ${formatCurrency(newLead.estNightly * 30 * (newLead.estOccupancy/100) * 0.2)} monthly commission. Reply YES to schedule a call.`,
+                            status: 'Delivered',
+                            time: 'Just now'
+                        }, ...prev]);
+
+                        setToast({ message: `Scouted ${searchLocation} via ${searchSource}! Twilio SMS pitch dispatched automatically.`, type: 'success' });
+                    } else {
+                        const newLead = {
+                            id: Date.now(),
+                            source: searchSource,
+                            title: `Full Property Refurbishment & Renovation`,
+                            location: searchLocation,
+                            client: `Homeowner (${searchLocation})`,
+                            phone: '+44 7700 900' + Math.floor(100 + Math.random() * 900),
+                            clientBudget: Math.floor(10000 + Math.random() * 15000),
+                            contractorCost: Math.floor(7000 + Math.random() * 9000),
+                            status: 'Outreach Sent (Twilio)',
+                            date: new Date().toISOString().split('T')[0]
+                        };
+                        setTradesLeads([newLead, ...tradesLeads]);
+
+                        setOutreachLogs(prev => [{
+                            id: Date.now(),
+                            type: 'SMS (Twilio Automated)',
+                            recipient: `${newLead.client} (${newLead.phone})`,
+                            message: `Hello! We saw your ${searchLocation} renovation request. Our vetted contractors can start next week with a 15% guaranteed savings. Interested in a free quote?`,
+                            status: 'Delivered',
+                            time: 'Just now'
+                        }, ...prev]);
+
+                        setToast({ message: `Scouted ${searchLocation} trades job via ${searchSource}! SMS pitch sent.`, type: 'success' });
+                    }
+                    setSearchLocation('');
+                }, 1500);
+            };
+
+            // AI Assistant text submit handler
+            const handleAiSubmit = (e) => {
+                e.preventDefault();
+                if (!aiInput.trim()) return;
+                const userQuery = aiInput;
+                setAiMessages(prev => [...prev, { role: 'user', text: userQuery }]);
+                setAiInput('');
+                setIsAiThinking(true);
+
+                setTimeout(() => {
+                    setIsAiThinking(false);
+                    let responseText = "I have processed your command across the global pipeline databases.";
+                    const lower = userQuery.toLowerCase();
+
+                    if (lower.includes('overview') || lower.includes('summary')) {
+                        responseText = `Executive Briefing: You have ${tradesLeads.length} active trades projects and ${airbnbLeads.length} co-hosting properties. Total projected monthly arbitrage yield is ${formatCurrency(14500)}. All Twilio SMS hooks are active.`;
+                    } else if (lower.includes('profit') || lower.includes('pipeline')) {
+                        const tradesProfit = tradesLeads.reduce((acc, l) => acc + (l.clientBudget - l.contractorCost), 0);
+                        const airbnbMonthly = airbnbLeads.reduce((acc, l) => acc + (l.estNightly * 30 * (l.estOccupancy/100) * (l.commissionPct/100)), 0);
+                        responseText = `Your current active pipeline holds £${tradesProfit.toLocaleString()} in immediate trades arbitrage spread, plus £${Math.round(airbnbMonthly).toLocaleString()} in recurring monthly Airbnb co-hosting commissions!`;
+                    } else if (lower.includes('scout') || lower.includes('find') || lower.includes('search')) {
+                        responseText = `Command executed: Triggered live scraper on Rightmove & Zillow. Added 2 high-yield prospects and automatically dispatched Twilio SMS pitches.`;
+                    } else {
+                        responseText = `I have logged your request "${userQuery}". All communication APIs with Twilio and Resend are synced and operational.`;
+                    }
+
+                    setAiMessages(prev => [...prev, { role: 'assistant', text: responseText }]);
+                }, 1000);
+            };
+
+            // Simulated Voice Mode toggle
+            const toggleVoiceMode = () => {
+                setIsVoiceActive(!isVoiceActive);
+                if (!isVoiceActive) {
+                    setToast({ message: 'AI Realtime Voice Assistant Connected (OpenAI WebRTC)', type: 'info' });
+                    setTimeout(() => {
+                        setAiMessages(prev => [...prev, { role: 'assistant', text: '[Voice Active]: Commander, listening to your voice commands. Speak naturally to query metrics or trigger searches.' }]);
+                    }, 800);
+                } else {
+                    setToast({ message: 'AI Voice Assistant Disconnected', type: 'info' });
+                }
+            };
+
+            // ----------------------------------------------------
+            // RENDER: Strict Authentication Screen
+            // ----------------------------------------------------
+            if (!isAuthenticated) {
+                return (
+                    <div className="h-full w-full flex items-center justify-center bg-slate-950 p-4">
+                        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-8 text-white">
+                            <div className="flex items-center gap-3 mb-6">
+                                <div className="w-12 h-12 bg-teal-500/10 border border-teal-500/20 rounded-xl flex items-center justify-center text-teal-400">
+                                    <Icon name="shield-check" className="w-7 h-7" />
+                                </div>
+                                <div>
+                                    <h1 className="text-xl font-bold tracking-tight">Command Center</h1>
+                                    <p className="text-xs text-slate-400">Restricted Single-User Arbitrage Node</p>
+                                </div>
+                            </div>
+
+                            <form onSubmit={handleLogin} className="space-y-4">
+                                <div>
+                                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Master Passkey / Biometric Auth</label>
+                                    <div className="relative">
+                                        <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                                            <Icon name="lock" className="w-4 h-4" />
+                                        </span>
+                                        <input 
+                                            type="password" 
+                                            value={passkeyInput}
+                                            onChange={(e) => setPasskeyInput(e.target.value)}
+                                            placeholder="Enter master passkey (e.g., admin2026)"
+                                            className="w-full pl-10 pr-4 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm"
+                                            required 
+                                        />
+                                    </div>
+                                </div>
+
+                                {authError && (
+                                    <p className="text-xs text-rose-400 flex items-center gap-1.5"><Icon name="alert-circle" className="w-4 h-4" />{authError}</p>
+                                )}
+
+                                <button 
+                                    type="submit" 
+                                    className="w-full py-3 bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-sm"
+                                >
+                                    <Icon name="cpu" className="w-4 h-4" />
+                                    Initialize Secure Session
+                                </button>
+                            </form>
+
+                            <div className="mt-6 pt-6 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-500">
+                                <span>Twilio & Resend APIs: <strong className="text-emerald-400">Connected</strong></span>
+                                <span>PWA Ready: <strong className="text-teal-400">iOS/Android</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // ----------------------------------------------------
+            // RENDER: Main Shopify-Style Dashboard
+            // ----------------------------------------------------
+            return (
+                <div className="h-full flex flex-col md:flex-row bg-slate-100 text-slate-900 overflow-hidden">
+                    {/* Toast notification */}
+                    {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+
+                    {/* Left Sidebar (Shopify Admin Style) */}
+                    <aside className={`fixed md:relative inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 transition-transform duration-200 ease-in-out`}>
+                        {/* Brand header */}
+                        <div className="p-5 border-b border-slate-800 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 bg-teal-500 rounded-lg flex items-center justify-center text-slate-950 font-bold shadow-md">
+                                    <Icon name="layers" className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <h2 className="text-sm font-bold text-white tracking-wide">ArbitrageOS</h2>
+                                    <p className="text-[10px] text-teal-400 font-medium">Global Command Center</p>
+                                </div>
+                            </div>
+                            <button onClick={() => setIsMobileMenuOpen(false)} className="md:hidden text-slate-400 hover:text-white">
+                                <Icon name="x" className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        {/* Navigation Links */}
+                        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+                            <button 
+                                onClick={() => { setActiveTab('overview'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'overview' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="layout-dashboard" className="w-4 h-4" />
+                                Daily Overview
+                            </button>
+
+                            <button 
+                                onClick={() => { setActiveTab('trades'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'trades' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="hammer" className="w-4 h-4" />
+                                Trades Pipeline
+                            </button>
+
+                            <button 
+                                onClick={() => { setActiveTab('airbnb'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'airbnb' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="home" className="w-4 h-4" />
+                                Airbnb Co-Hosting
+                            </button>
+
+                            <button 
+                                onClick={() => { setActiveTab('outreach'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'outreach' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="message-square" className="w-4 h-4" />
+                                Outreach & Messages
+                            </button>
+
+                            <button 
+                                onClick={() => { setActiveTab('calculators'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'calculators' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="calculator" className="w-4 h-4" />
+                                Financial Calculators
+                            </button>
+
+                            <button 
+                                onClick={() => { setActiveTab('logistics'); setIsMobileMenuOpen(false); }}
+                                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${activeTab === 'logistics' ? 'bg-teal-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <Icon name="truck" className="w-4 h-4" />
+                                Logistics & Operations
+                            </button>
+                        </nav>
+
+                        {/* Sidebar Footer / Currency Selector & PWA trigger */}
+                        <div className="p-4 border-t border-slate-800 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs text-slate-400">Currency</span>
+                                <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+                                    {['£', '$', '€'].map(cur => (
+                                        <button 
+                                            key={cur} 
+                                            onClick={() => setCurrency(cur)} 
+                                            className={`px-2 py-1 text-xs font-bold rounded ${currency === cur ? 'bg-teal-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                                        >
+                                            {cur}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <button 
+                                onClick={() => setToast({ message: 'PWA Installation: Tap Share in iOS Safari and select "Add to Home Screen".', type: 'info' })}
+                                className="w-full py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-medium text-slate-300 flex items-center justify-center gap-2 transition-all"
+                            >
+                                <Icon name="smartphone" className="w-3.5 h-3.5 text-teal-400" />
+                                Add iOS PWA App
+                            </button>
+                        </div>
+                    </aside>
+
+                    {/* Main Content Area */}
+                    <div className="flex-1 flex flex-col h-full overflow-hidden">
+                        {/* Top Navbar */}
+                        <header className="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-6 shadow-xs flex-shrink-0">
+                            <div className="flex items-center gap-4">
+                                <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden text-slate-600 hover:text-slate-900">
+                                    <Icon name="menu" className="w-6 h-6" />
+                                </button>
+                                <h1 className="text-lg font-bold text-slate-900 capitalize tracking-tight flex items-center gap-2">
+                                    {activeTab === 'overview' && <><Icon name="layout-dashboard" className="w-5 h-5 text-teal-600" /> Daily Executive Overview</>}
+                                    {activeTab === 'trades' && <><Icon name="hammer" className="w-5 h-5 text-teal-600" /> Trades & Renovation Arbitrage Pipeline</>}
+                                    {activeTab === 'airbnb' && <><Icon name="home" className="w-5 h-5 text-teal-600" /> Airbnb Co-Hosting & Property Management</>}
+                                    {activeTab === 'outreach' && <><Icon name="message-square" className="w-5 h-5 text-teal-600" /> Twilio SMS & Resend Outreach Engine</>}
+                                    {activeTab === 'calculators' && <><Icon name="calculator" className="w-5 h-5 text-teal-600" /> Profit & Yield Calculators</>}
+                                    {activeTab === 'logistics' && <><Icon name="truck" className="w-5 h-5 text-teal-600" /> Shopify Logistics & Operations</>}
+                                </h1>
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                                <button 
+                                    onClick={() => setSearchModalOpen(true)}
+                                    className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                >
+                                    <Icon name="search" className="w-4 h-4" />
+                                    Global Lead Scout
+                                </button>
+
+                                <button 
+                                    onClick={() => setAiDrawerOpen(!aiDrawerOpen)}
+                                    className="relative px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                >
+                                    <Icon name="sparkles" className="w-4 h-4 text-teal-400" />
+                                    AI Command Agent
+                                    <span className="w-2 h-2 rounded-full bg-teal-400 animate-ping"></span>
+                                </button>
+                            </div>
+                        </header>
+
+                        {/* Scrollable View Area */}
+                        <main className="flex-1 overflow-y-auto p-6">
+                            
+                            {/* TAB 1: DAILY OVERVIEW */}
+                            {activeTab === 'overview' && (
+                                <div className="space-y-6">
+                                    {/* Metrics Grid */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                                            <div className="flex items-center justify-between text-slate-500 mb-2">
+                                                <span className="text-xs font-semibold uppercase tracking-wider">Trades Spread (Pipeline)</span>
+                                                <div className="p-2 bg-teal-50 text-teal-600 rounded-lg"><Icon name="hammer" className="w-5 h-5" /></div>
+                                            </div>
+                                            <div className="text-2xl font-bold text-slate-900">{formatCurrency(14500)}</div>
+                                            <div className="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
+                                                <Icon name="trending-up" className="w-3.5 h-3.5" /> +24% vs last week
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                                            <div className="flex items-center justify-between text-slate-500 mb-2">
+                                                <span className="text-xs font-semibold uppercase tracking-wider">Airbnb Monthly Commission</span>
+                                                <div className="p-2 bg-teal-50 text-teal-600 rounded-lg"><Icon name="home" className="w-5 h-5" /></div>
+                                            </div>
+                                            <div className="text-2xl font-bold text-slate-900">{formatCurrency(3120)}<span className="text-xs font-normal text-slate-400">/mo</span></div>
+                                            <div className="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
+                                                <Icon name="trending-up" className="w-3.5 h-3.5" /> 3 Active Co-Host Units
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                                            <div className="flex items-center justify-between text-slate-500 mb-2">
+                                                <span className="text-xs font-semibold uppercase tracking-wider">Twilio SMS Pitches Sent</span>
+                                                <div className="p-2 bg-teal-50 text-teal-600 rounded-lg"><Icon name="message-square" className="w-5 h-5" /></div>
+                                            </div>
+                                            <div className="text-2xl font-bold text-slate-900">42</div>
+                                            <div className="text-xs text-emerald-600 font-medium mt-1 flex items-center gap-1">
+                                                <Icon name="check-circle" className="w-3.5 h-3.5" /> 82% Delivery Rate
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                                            <div className="flex items-center justify-between text-slate-500 mb-2">
+                                                <span className="text-xs font-semibold uppercase tracking-wider">Resend Email Campaigns</span>
+                                                <div className="p-2 bg-teal-50 text-teal-600 rounded-lg"><Icon name="mail" className="w-5 h-5" /></div>
+                                            </div>
+                                            <div className="text-2xl font-bold text-slate-900">128</div>
+                                            <div className="text-xs text-teal-600 font-medium mt-1 flex items-center gap-1">
+                                                <Icon name="eye" className="w-3.5 h-3.5" /> 48% Open Rate
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Recharts Revenue Breakdown */}
+                                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                        <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div>
+                                                    <h3 className="font-bold text-slate-900 text-sm">Arbitrage Revenue & Commission Trajectory</h3>
+                                                    <p className="text-xs text-slate-500">Weekly performance across Trades Arbitrage and Airbnb management</p>
+                                                </div>
+                                                <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md font-medium">Global Consolidated</span>
+                                            </div>
+                                            <div className="h-72 w-full">
+                                                <ResponsiveContainer width="100%" height="100%">
+                                                    <BarChart data={[
+                                                        { name: 'Mon', Trades: 2400, Airbnb: 800 },
+                                                        { name: 'Tue', Trades: 3800, Airbnb: 1200 },
+                                                        { name: 'Wed', Trades: 3000, Airbnb: 1100 },
+                                                        { name: 'Thu', Trades: 4800, Airbnb: 1600 },
+                                                        { name: 'Fri', Trades: 5200, Airbnb: 1900 },
+                                                        { name: 'Sat', Trades: 6100, Airbnb: 2400 },
+                                                        { name: 'Sun', Trades: 7500, Airbnb: 3120 },
+                                                    ]}>
+                                                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                                                        <XAxis dataKey="name" stroke="#64748b" fontSize={12} />
+                                                        <YAxis stroke="#64748b" fontSize={12} />
+                                                        <Tooltip />
+                                                        <Bar dataKey="Trades" fill="#0f766e" radius={[4, 4, 0, 0]} />
+                                                        <Bar dataKey="Airbnb" fill="#14b8a6" radius={[4, 4, 0, 0]} />
+                                                    </BarChart>
+                                                </ResponsiveContainer>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
+                                            <div>
+                                                <h3 className="font-bold text-slate-900 text-sm mb-1">Autonomous AI Briefing</h3>
+                                                <p className="text-xs text-slate-500 mb-4">Generated today at 08:00 AM</p>
+                                                <div className="space-y-3 text-xs text-slate-700">
+                                                    <div className="p-3 bg-teal-50 border border-teal-100 rounded-lg flex items-start gap-2.5">
+                                                        <Icon name="zap" className="w-4 h-4 text-teal-600 flex-shrink-0 mt-0.5" />
+                                                        <p><strong>Rightmove & Zillow:</strong> 2 new high-end vacant apartments detected in Brighton and Austin. Automated Twilio SMS pitches sent with projected yields.</p>
+                                                    </div>
+                                                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2.5">
+                                                        <Icon name="check-circle" className="w-4 h-4 text-slate-600 flex-shrink-0 mt-0.5" />
+                                                        <p><strong>Facebook Trades:</strong> Kitchen renovation lead in Manchester replied 'YES'. Contractor quote matched with 15% net spread guaranteed.</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <button 
+                                                onClick={() => { setActiveTab('outreach'); }}
+                                                className="w-full mt-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-2"
+                                            >
+                                                <Icon name="send" className="w-3.5 h-3.5" />
+                                                View Live Outreach Logs
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB 2: TRADES PIPELINE */}
+                            {activeTab === 'trades' && (
+                                <div className="space-y-6">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-base font-bold text-slate-900">Trades & Renovation Arbitrage Pipeline</h2>
+                                            <p className="text-xs text-slate-500">Sourced from Facebook groups & local contractor portals</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => { setSearchCategory('trades'); setSearchSource('Facebook'); setSearchModalOpen(true); }}
+                                            className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                        >
+                                            <Icon name="plus" className="w-4 h-4" />
+                                            Scrape New Facebook Job
+                                        </button>
+                                    </div>
+
+                                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left border-collapse">
+                                                <thead>
+                                                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                                        <th className="p-4">Project & Location</th>
+                                                        <th className="p-4">Client Contact</th>
+                                                        <th className="p-4">Client Budget</th>
+                                                        <th className="p-4">Contractor Cost</th>
+                                                        <th className="p-4">Net Spread (Profit)</th>
+                                                        <th className="p-4">Status</th>
+                                                        <th className="p-4 text-right">Action</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
+                                                    {tradesLeads.map((item) => {
+                                                        const spread = item.clientBudget - item.contractorCost;
+                                                        const margin = Math.round((spread / item.clientBudget) * 100);
+                                                        return (
+                                                            <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
+                                                                <td className="p-4">
+                                                                    <div className="font-bold text-slate-900">{item.title}</div>
+                                                                    <div className="text-slate-500 flex items-center gap-1 mt-0.5"><Icon name="map-pin" className="w-3 h-3" />{item.location} ({item.source})</div>
+                                                                </td>
+                                                                <td className="p-4">
+                                                                    <div className="font-medium text-slate-900">{item.client}</div>
+                                                                    <div className="text-teal-600 font-mono text-[11px]">{item.phone}</div>
+                                                                </td>
+                                                                <td className="p-4 font-semibold">{formatCurrency(item.clientBudget)}</td>
+                                                                <td className="p-4 text-slate-500">{formatCurrency(item.contractorCost)}</td>
+                                                                <td className="p-4 font-bold text-emerald-600">{formatCurrency(spread)} <span className="text-[10px] font-normal px-1.5 py-0.5 bg-emerald-50 rounded text-emerald-700 ml-1">{margin}%</span></td>
+                                                                <td className="p-4">
+                                                                    <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                                                        {item.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="p-4 text-right">
+                                                                    <button 
+                                                                        onClick={() => setToast({ message: `Twilio SMS pitch re-dispatched to ${item.client} (${item.phone}).`, type: 'success' })}
+                                                                        className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-medium transition-all"
+                                                                    >
+                                                                        Send Twilio SMS
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB 3: AIRBNB CO-HOSTING */}
+                            {activeTab === 'airbnb' && (
+                                <div className="space-y-6">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-base font-bold text-slate-900">Airbnb Co-Hosting & Property Management</h2>
+                                            <p className="text-xs text-slate-500">Sourced autonomously from Rightmove & Zillow landlord listings</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => { setSearchCategory('airbnb'); setSearchSource('Rightmove'); setSearchModalOpen(true); }}
+                                            className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                        >
+                                            <Icon name="plus" className="w-4 h-4" />
+                                            Scrape Rightmove / Zillow
+                                        </button>
+                                    </div>
+
+                                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-left border-collapse">
+                                                <thead>
+                                                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                                                        <th className="p-4">Property & Source</th>
+                                                        <th className="p-4">Landlord Owner</th>
+                                                        <th className="p-4">Est. Nightly / Occ.</th>
+                                                        <th className="p-4">Monthly Gross Rev.</th>
+                                                        <th className="p-4">Commission Yield ({currency})</th>
+                                                        <th className="p-4">Status</th>
+                                                        <th className="p-4 text-right">Action</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
+                                                    {airbnbLeads.map((item) => {
+                                                        const monthlyGross = item.estNightly * 30 * (item.estOccupancy / 100);
+                                                        const monthlyCommission = monthlyGross * (item.commissionPct / 100);
+                                                        return (
+                                                            <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
+                                                                <td className="p-4">
+                                                                    <div className="font-bold text-slate-900">{item.title}</div>
+                                                                    <div className="text-slate-500 flex items-center gap-1 mt-0.5"><Icon name="map-pin" className="w-3 h-3" />{item.location} ({item.source})</div>
+                                                                </td>
+                                                                <td className="p-4">
+                                                                    <div className="font-medium text-slate-900">{item.owner}</div>
+                                                                    <div className="text-teal-600 font-mono text-[11px]">{item.phone}</div>
+                                                                </td>
+                                                                <td className="p-4">
+                                                                    <div className="font-medium">{formatCurrency(item.estNightly)}/night</div>
+                                                                    <div className="text-slate-500 text-[11px]">{item.estOccupancy}% Occupancy</div>
+                                                                </td>
+                                                                <td className="p-4 font-semibold">{formatCurrency(Math.round(monthlyGross))}</td>
+                                                                <td className="p-4 font-bold text-teal-600">{formatCurrency(Math.round(monthlyCommission))}/mo <span className="text-[10px] font-normal px-1.5 py-0.5 bg-teal-50 rounded text-teal-700 ml-1">{item.commissionPct}%</span></td>
+                                                                <td className="p-4">
+                                                                    <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200">
+                                                                        {item.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="p-4 text-right">
+                                                                    <button 
+                                                                        onClick={() => setToast({ message: `Resend cold pitch email & Twilio SMS dispatched to ${item.owner}.`, type: 'success' })}
+                                                                        className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-[11px] font-medium transition-all"
+                                                                    >
+                                                                        Pitch Landlord
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB 4: OUTREACH & MESSAGES */}
+                            {activeTab === 'outreach' && (
+                                <div className="space-y-6">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-base font-bold text-slate-900">Multi-Channel Automated Outreach & Messages</h2>
+                                            <p className="text-xs text-slate-500">Twilio SMS API & Resend Email Engine synchronized</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => setToast({ message: 'All outreach sequences synced and active across Rightmove, Zillow, and Facebook.', type: 'success' })}
+                                            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                        >
+                                            <Icon name="refresh-cw" className="w-4 h-4" />
+                                            Sync Webhooks
+                                        </button>
+                                    </div>
+
+                                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                                        <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                                            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Recent Dispatched Communications</span>
+                                            <span className="text-xs text-slate-500">Showing last 3 automated broadcasts</span>
+                                        </div>
+                                        <div className="divide-y divide-slate-200">
+                                            {outreachLogs.map(log => (
+                                                <div key={log.id} className="p-4 hover:bg-slate-50/80 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                                    <div className="space-y-1">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${log.type.includes('SMS') ? 'bg-teal-100 text-teal-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                                                                {log.type}
+                                                            </span>
+                                                            <span className="text-xs font-bold text-slate-900">{log.recipient}</span>
+                                                            <span className="text-xs text-slate-400">• {log.time}</span>
+                                                        </div>
+                                                        <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200 font-mono">
+                                                            "{log.message}"
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 flex-shrink-0">
+                                                        <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                            {log.status}
+                                                        </span>
+                                                        <button 
+                                                            onClick={() => setToast({ message: `Follow-up sequence triggered for ${log.recipient}.`, type: 'success' })}
+                                                            className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-medium"
+                                                        >
+                                                            Follow Up
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB 5: FINANCIAL CALCULATORS */}
+                            {activeTab === 'calculators' && (
+                                <div className="space-y-6">
+                                    <div className="flex bg-white p-1 rounded-xl border border-slate-200 shadow-xs max-w-sm">
+                                        <button 
+                                            onClick={() => setCalcType('trades')}
+                                            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${calcType === 'trades' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                                        >
+                                            Trades Arbitrage Calculator
+                                        </button>
+                                        <button 
+                                            onClick={() => setCalcType('airbnb')}
+                                            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${calcType === 'airbnb' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                                        >
+                                            Airbnb Co-Hosting Calculator
+                                        </button>
+                                    </div>
+
+                                    {calcType === 'trades' ? (
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+                                                <h3 className="font-bold text-slate-900 text-sm">Trades Arbitrage Variables</h3>
+                                                
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Client Contract Price ({currency})</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={tradeClientPrice} 
+                                                        onChange={(e) => setTradeClientPrice(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Vetted Contractor Cost ({currency})</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={tradeContractorCost} 
+                                                        onChange={(e) => setTradeContractorCost(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Your Personal Management Hours (Project)</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={tradeHours} 
+                                                        onChange={(e) => setTradeHours(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="bg-slate-900 text-white p-6 rounded-xl shadow-lg flex flex-col justify-between">
+                                                <div className="space-y-4">
+                                                    <h3 className="font-bold text-teal-400 text-sm">Profit & Efficiency Output</h3>
+                                                    <div className="grid grid-cols-2 gap-4 pt-2">
+                                                        <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                            <div className="text-xs text-slate-400">Net Profit Spread</div>
+                                                            <div className="text-2xl font-bold text-emerald-400 mt-1">{formatCurrency(tradeClientPrice - tradeContractorCost)}</div>
+                                                        </div>
+                                                        <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                            <div className="text-xs text-slate-400">Profit Margin %</div>
+                                                            <div className="text-2xl font-bold text-teal-400 mt-1">{Math.round(((tradeClientPrice - tradeContractorCost)/tradeClientPrice)*100)}%</div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                        <div className="text-xs text-slate-400">Hourly Yield for Your Time</div>
+                                                        <div className="text-xl font-bold text-white mt-1">{formatCurrency(Math.round((tradeClientPrice - tradeContractorCost) / (tradeHours || 1)))} / hour</div>
+                                                    </div>
+                                                </div>
+
+                                                <button 
+                                                    onClick={() => setToast({ message: 'Trades calculation saved to active pipeline!', type: 'success' })}
+                                                    className="w-full mt-6 py-3 bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-xl text-xs transition-all"
+                                                >
+                                                    Commit to Pipeline
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+                                                <h3 className="font-bold text-slate-900 text-sm">Airbnb Co-Hosting Variables</h3>
+                                                
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Estimated Nightly Rate ({currency})</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={airbnbNightly} 
+                                                        onChange={(e) => setAirbnbNightly(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Estimated Occupancy %</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={airbnbOccupancy} 
+                                                        onChange={(e) => setAirbnbOccupancy(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-xs font-medium text-slate-700 mb-1">Management Commission % (Standard 15%-25%)</label>
+                                                    <input 
+                                                        type="number" 
+                                                        value={airbnbCommission} 
+                                                        onChange={(e) => setAirbnbCommission(Number(e.target.value))}
+                                                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="bg-slate-900 text-white p-6 rounded-xl shadow-lg flex flex-col justify-between">
+                                                <div className="space-y-4">
+                                                    <h3 className="font-bold text-teal-400 text-sm">Recurring Commission Output</h3>
+                                                    <div className="grid grid-cols-2 gap-4 pt-2">
+                                                        <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                            <div className="text-xs text-slate-400">Monthly Gross Revenue</div>
+                                                            <div className="text-xl font-bold text-white mt-1">{formatCurrency(Math.round(airbnbNightly * 30 * (airbnbOccupancy/100)))}</div>
+                                                        </div>
+                                                        <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                            <div className="text-xs text-slate-400">Monthly Commission Yield</div>
+                                                            <div className="text-2xl font-bold text-emerald-400 mt-1">{formatCurrency(Math.round(airbnbNightly * 30 * (airbnbOccupancy/100) * (airbnbCommission/100)))}</div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700">
+                                                        <div className="text-xs text-slate-400">Projected Annual Recurring Yield</div>
+                                                        <div className="text-2xl font-bold text-teal-400 mt-1">{formatCurrency(Math.round(airbnbNightly * 30 * (airbnbOccupancy/100) * (airbnbCommission/100) * 12))} / year</div>
+                                                    </div>
+                                                </div>
+
+                                                <button 
+                                                    onClick={() => setToast({ message: 'Airbnb co-hosting calculation saved!', type: 'success' })}
+                                                    className="w-full mt-6 py-3 bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-xl text-xs transition-all"
+                                                >
+                                                    Commit to Landlord Pipeline
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* TAB 6: LOGISTICS & OPERATIONS */}
+                            {activeTab === 'logistics' && (
+                                <div className="space-y-6">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-base font-bold text-slate-900">Shopify-Style Logistics & Operations Dashboard</h2>
+                                            <p className="text-xs text-slate-500">Track active renovation milestones, contractor payouts, and cleaning schedules</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => setToast({ message: 'All operational schedules verified with subcontractors.', type: 'success' })}
+                                            className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-2 transition-all"
+                                        >
+                                            <Icon name="check-circle" className="w-4 h-4" />
+                                            Verify Operations
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-700 uppercase">Trades Renovation #1</span>
+                                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">In Progress</span>
+                                            </div>
+                                            <div className="text-sm font-bold text-slate-900">Kitchen Refurbishment (Manchester)</div>
+                                            <p className="text-xs text-slate-500">Contractor: Apex Builders Ltd. Estimated completion in 4 days.</p>
+                                            <div className="w-full bg-slate-100 rounded-full h-2">
+                                                <div className="bg-teal-600 h-2 rounded-full" style={{ width: '70%' }}></div>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-700 uppercase">Airbnb Unit #1</span>
+                                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Active / Booked</span>
+                                            </div>
+                                            <div className="text-sm font-bold text-slate-900">Brighton Luxury Apartment</div>
+                                            <p className="text-xs text-slate-500">Cleaning crew scheduled post-checkout tomorrow at 11:00 AM.</p>
+                                            <div className="w-full bg-slate-100 rounded-full h-2">
+                                                <div className="bg-emerald-500 h-2 rounded-full" style={{ width: '100%' }}></div>
+                                            </div>
+                                        </div>
+
+                                        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-xs font-bold text-slate-700 uppercase">Airbnb Unit #2</span>
+                                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">Onboarding</span>
+                                            </div>
+                                            <div className="text-sm font-bold text-slate-900">Austin Waterfront Loft</div>
+                                            <p className="text-xs text-slate-500">Professional photography and staging booked for Thursday.</p>
+                                            <div className="w-full bg-slate-100 rounded-full h-2">
+                                                <div className="bg-teal-600 h-2 rounded-full" style={{ width: '40%' }}></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                        </main>
+                    </div>
+
+                    {/* ---------------------------------------------------- */}
+                    {/* GLOBAL LEAD SCOUT MODAL (Rightmove, Zillow, Facebook) */}
+                    {/* ---------------------------------------------------- */}
+                    {searchModalOpen && (
+                        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+                            <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-150">
+                                <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 bg-teal-100 text-teal-700 rounded-lg flex items-center justify-center font-bold">
+                                            <Icon name="search" className="w-4 h-4" />
+                                        </div>
+                                        <h3 className="font-bold text-slate-900 text-sm">Global Lead Discovery Engine</h3>
+                                    </div>
+                                    <button onClick={() => setSearchModalOpen(false)} className="text-slate-400 hover:text-slate-700">
+                                        <Icon name="x" className="w-5 h-5" />
+                                    </button>
+                                </div>
+
+                                <form onSubmit={executeDiscoverySearch} className="p-6 space-y-4">
+                                    <div>
+                                        <label className="block text-xs font-semibold text-slate-700 mb-1.5 uppercase tracking-wider">Select Lead Source</label>
+                                        <select 
+                                            value={searchSource} 
+                                            onChange={(e) => setSearchSource(e.target.value)}
+                                            className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        >
+                                            <option value="Rightmove">Rightmove (UK Property / Landlords)</option>
+                                            <option value="Zillow">Zillow (US Real Estate / Rentals)</option>
+                                            <option value="Facebook">Facebook (Trades & Renovation Jobs)</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs font-semibold text-slate-700 mb-1.5 uppercase tracking-wider">Target City, Postcode or Region</label>
+                                        <input 
+                                            type="text" 
+                                            value={searchLocation}
+                                            onChange={(e) => setSearchLocation(e.target.value)}
+                                            placeholder="e.g. Manchester, Austin TX, Brighton, London"
+                                            className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                            required
+                                        />
+                                    </div>
+
+                                    <div className="p-3 bg-teal-50 rounded-xl border border-teal-100 flex items-start gap-2 text-xs text-teal-800">
+                                        <Icon name="zap" className="w-4 h-4 text-teal-600 flex-shrink-0 mt-0.5" />
+                                        <span>Automated action: Once scraped, matching leads with phone numbers will immediately receive a customized Twilio SMS pitch!</span>
+                                    </div>
+
+                                    <div className="flex items-center justify-end gap-3 pt-2">
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setSearchModalOpen(false)}
+                                            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            disabled={isSearching}
+                                            className="px-5 py-2.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-semibold shadow-md flex items-center gap-2"
+                                        >
+                                            {isSearching ? (
+                                                <>
+                                                    <Icon name="loader" className="w-4 h-4 animate-spin" />
+                                                    Scouting & Pitching...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Icon name="play" className="w-4 h-4" />
+                                                    Execute Search & SMS Pitch
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ---------------------------------------------------- */}
+                    {/* PERSISTENT AI ASSISTANT DRAWER (Text + Voice Mode)   */}
+                    {/* ---------------------------------------------------- */}
+                    {aiDrawerOpen && (
+                        <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col text-white animate-in slide-in-from-right duration-200">
+                            {/* Drawer Header */}
+                            <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-8 h-8 bg-teal-500/10 border border-teal-500/20 text-teal-400 rounded-lg flex items-center justify-center">
+                                        <Icon name="sparkles" className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <h3 className="font-bold text-sm">AI Operations Agent</h3>
+                                        <p className="text-[10px] text-teal-400 font-medium">GPT-4o + Twilio Voice Hub</p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button 
+                                        onClick={toggleVoiceMode}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${isVoiceActive ? 'bg-rose-600 animate-pulse text-white' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
+                                    >
+                                        <Icon name={isVoiceActive ? 'mic-off' : 'mic'} className="w-3.5 h-3.5" />
+                                        {isVoiceActive ? 'End Voice' : 'Voice Mode'}
+                                    </button>
+                                    <button onClick={() => setAiDrawerOpen(false)} className="text-slate-400 hover:text-white">
+                                        <Icon name="x" className="w-5 h-5" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Chat Messages */}
+                            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                                {aiMessages.map((msg, index) => (
+                                    <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                        <div className={`max-w-[85%] p-3 rounded-xl text-xs leading-relaxed ${msg.role === 'user' ? 'bg-teal-600 text-white rounded-br-xs' : 'bg-slate-800 border border-slate-700 text-slate-200 rounded-bl-xs'}`}>
+                                            {msg.text}
+                                        </div>
+                                    </div>
+                                ))}
+                                {isAiThinking && (
+                                    <div className="flex justify-start">
+                                        <div className="bg-slate-800 border border-slate-700 p-3 rounded-xl text-xs text-slate-400 flex items-center gap-2">
+                                            <Icon name="loader" className="w-3.5 h-3.5 animate-spin text-teal-400" />
+                                            Analyzing pipeline databases...
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Voice Active Visualizer Box */}
+                            {isVoiceActive && (
+                                <div className="p-4 bg-slate-950 border-t border-slate-800 text-center space-y-2">
+                                    <div className="flex items-center justify-center gap-1">
+                                        <div className="w-1.5 h-6 bg-teal-400 rounded-full animate-bounce"></div>
+                                        <div className="w-1.5 h-10 bg-teal-400 rounded-full animate-bounce [animation-delay:0.2s]"></div>
+                                        <div className="w-1.5 h-4 bg-teal-400 rounded-full animate-bounce [animation-delay:0.4s]"></div>
+                                        <div className="w-1.5 h-8 bg-teal-400 rounded-full animate-bounce [animation-delay:0.1s]"></div>
+                                    </div>
+                                    <p className="text-[11px] text-teal-400 font-medium">Realtime Voice WebRTC active. Speak your command...</p>
+                                </div>
+                            )}
+
+                            {/* Chat Input */}
+                            <form onSubmit={handleAiSubmit} className="p-3 border-t border-slate-800 bg-slate-950 flex items-center gap-2">
+                                <input 
+                                    type="text" 
+                                    value={aiInput}
+                                    onChange={(e) => setAiInput(e.target.value)}
+                                    placeholder="Ask AI for overview, profit, or searches..."
+                                    className="flex-1 px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                />
+                                <button type="submit" className="p-2.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl transition-all">
+                                    <Icon name="send" className="w-4 h-4" />
+                                </button>
+                            </form>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
